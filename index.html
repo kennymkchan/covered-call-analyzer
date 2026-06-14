@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Covered Call Analyzer</title>
+<style>
+  :root{
+    --bg:#0b0e14; --panel:#131722; --panel2:#1a2030; --line:#222a3d;
+    --ink:#e6e9f0; --mut:#8a94ad; --dim:#5b647e;
+    --grn:#16d39a; --grn-d:#0e9d73; --red:#ff5e6c; --red-d:#c93644;
+    --amb:#ffb547; --blu:#4d9fff; --acc:#7c5cff;
+    --mono:"SF Mono",ui-monospace,"JetBrains Mono",Menlo,Consolas,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,system-ui,sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);
+    font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased}
+  a{color:var(--blu)}
+  .wrap{max-width:1240px;margin:0 auto;padding:22px 22px 80px}
+  header{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;margin-bottom:6px}
+  h1{font-size:20px;margin:0;letter-spacing:.2px;font-weight:650}
+  .sub{color:var(--mut);font-size:12.5px}
+  .grid{display:grid;grid-template-columns:380px 1fr;gap:18px;margin-top:18px}
+  @media(max-width:920px){.grid{grid-template-columns:1fr}}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 16px}
+  .panel h2{font-size:12px;text-transform:uppercase;letter-spacing:.9px;color:var(--mut);
+    margin:0 0 12px;font-weight:650}
+  .field{margin-bottom:11px}
+  .field label{display:block;font-size:11.5px;color:var(--mut);margin-bottom:4px}
+  .field .hint{color:var(--dim);font-weight:400;text-transform:none;letter-spacing:0}
+  input,select{width:100%;background:var(--panel2);border:1px solid var(--line);color:var(--ink);
+    border-radius:8px;padding:8px 10px;font-family:var(--mono);font-size:13.5px;outline:none}
+  input:focus,select:focus{border-color:var(--acc)}
+  .row2{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+  .row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:9px}
+  .seg{display:flex;gap:6px}
+  .seg button{flex:1;background:var(--panel2);border:1px solid var(--line);color:var(--mut);
+    border-radius:8px;padding:7px;cursor:pointer;font-size:12.5px;font-family:var(--mono)}
+  .seg button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+  .divider{height:1px;background:var(--line);margin:14px -16px}
+  .verdict{border-radius:12px;padding:16px 18px;margin-bottom:16px;border:1px solid var(--line)}
+  .verdict .tag{display:inline-block;font-family:var(--mono);font-weight:700;font-size:15px;
+    letter-spacing:.5px;padding:3px 12px;border-radius:7px;margin-bottom:9px}
+  .verdict .why{font-size:13.5px;color:var(--ink)}
+  .verdict .why b{color:#fff}
+  .v-buyback{background:linear-gradient(135deg,#2a1418,#141722);border-color:var(--red-d)}
+  .v-buyback .tag{background:var(--red-d);color:#fff}
+  .v-hold{background:linear-gradient(135deg,#0e2620,#141722);border-color:var(--grn-d)}
+  .v-hold .tag{background:var(--grn-d);color:#fff}
+  .v-roll{background:linear-gradient(135deg,#231a05,#141722);border-color:#8a6a1e}
+  .v-roll .tag{background:var(--amb);color:#1a1404}
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+  .card{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:11px 12px}
+  .card .k{font-size:10.5px;text-transform:uppercase;letter-spacing:.6px;color:var(--mut);margin-bottom:5px}
+  .card .v{font-family:var(--mono);font-size:18px;font-weight:600;letter-spacing:-.3px}
+  .card .v2{font-family:var(--mono);font-size:11.5px;color:var(--dim);margin-top:2px}
+  .pos{color:var(--grn)} .neg{color:var(--red)} .neu{color:var(--ink)}
+  .split{display:flex;height:30px;border-radius:8px;overflow:hidden;margin:6px 0 4px;border:1px solid var(--line)}
+  .split .intr{background:linear-gradient(90deg,#1c3a5c,#2660a0);display:flex;align-items:center;
+    justify-content:center;font-family:var(--mono);font-size:11.5px;color:#cfe3ff;min-width:34px}
+  .split .extr{background:linear-gradient(90deg,#0e9d73,#16d39a);display:flex;align-items:center;
+    justify-content:center;font-family:var(--mono);font-size:11.5px;color:#04231a;min-width:34px}
+  .legend{display:flex;gap:16px;font-size:11.5px;color:var(--mut);margin-top:2px}
+  .legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+  .warn{background:#2a1f08;border:1px solid #6e5418;color:var(--amb);border-radius:8px;
+    padding:8px 11px;font-size:12.5px;margin-top:10px}
+  .sliderbox{margin-top:6px}
+  .sliderbox .top{display:flex;justify-content:space-between;font-family:var(--mono);font-size:12.5px;margin-bottom:6px}
+  input[type=range]{-webkit-appearance:none;appearance:none;height:6px;background:var(--panel2);
+    border-radius:4px;border:1px solid var(--line);padding:0}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;border-radius:50%;
+    background:var(--acc);cursor:pointer;border:2px solid #fff}
+  canvas{width:100%;display:block;border-radius:8px;background:var(--panel2);border:1px solid var(--line)}
+  .muted{color:var(--mut)} .small{font-size:12px}
+  .tbl{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:13px}
+  .tbl td{padding:6px 4px;border-bottom:1px solid var(--line)}
+  .tbl td:last-child{text-align:right;font-weight:600}
+  .tbl tr:last-child td{border-bottom:none}
+  .foot{color:var(--dim);font-size:11.5px;margin-top:7px;line-height:1.5}
+  .pill{font-family:var(--mono);font-size:11px;color:var(--mut);background:var(--panel2);
+    border:1px solid var(--line);border-radius:20px;padding:2px 9px}
+  details{margin-top:10px}
+  summary{cursor:pointer;color:var(--mut);font-size:12.5px}
+  .btnload{background:var(--panel2);border:1px solid var(--line);color:var(--mut);border-radius:7px;
+    padding:5px 11px;cursor:pointer;font-size:12px;font-family:var(--mono)}
+  .btnload:hover{border-color:var(--acc);color:var(--ink)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Covered Call Analyzer</h1>
+    <span class="sub">Intrinsic / extrinsic decomposition &amp; the buy-back · hold · roll decision</span>
+  </header>
+  <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
+    <button class="btnload" onclick="loadExample('rocket')">▶ Example: deep-ITM rocket</button>
+    <button class="btnload" onclick="loadExample('harvest')">▶ Example: still harvesting</button>
+    <button class="btnload" onclick="clearAll()">Clear</button>
+  </div>
+
+  <div class="grid">
+    <!-- ============ INPUTS ============ -->
+    <div>
+      <div class="panel">
+        <h2>The Position</h2>
+        <div class="row2">
+          <div class="field"><label>Ticker <span class="hint">(label)</span></label>
+            <input id="ticker" placeholder="e.g. TSLA"></div>
+          <div class="field"><label>Currency</label>
+            <div class="seg" id="ccy">
+              <button data-v="USD" class="on">USD</button>
+              <button data-v="CAD">CAD</button>
+            </div></div>
+        </div>
+        <div class="row2">
+          <div class="field"><label>Underlying price <span class="hint">S</span></label>
+            <input id="S" type="number" step="0.01" placeholder="68.00"></div>
+          <div class="field"><label>Strike <span class="hint">K</span></label>
+            <input id="K" type="number" step="0.01" placeholder="50.00"></div>
+        </div>
+        <div class="row3">
+          <div class="field"><label>Contracts</label>
+            <input id="contracts" type="number" step="1" value="1"></div>
+          <div class="field"><label>Option mark</label>
+            <input id="mark" type="number" step="0.01" placeholder="18.30"></div>
+          <div class="field"><label>Option ask <span class="hint">opt</span></label>
+            <input id="ask" type="number" step="0.01" placeholder="18.60"></div>
+        </div>
+        <div class="row3">
+          <div class="field"><label>Premium got <span class="hint">/sh</span></label>
+            <input id="premium" type="number" step="0.01" placeholder="12.00"></div>
+          <div class="field"><label>Share basis</label>
+            <input id="basis" type="number" step="0.01" placeholder="55.00"></div>
+          <div class="field"><label>Days to exp <span class="hint">DTE</span></label>
+            <input id="dte" type="number" step="1" placeholder="25"></div>
+        </div>
+        <div class="row2">
+          <div class="field"><label>Price when written <span class="hint">opt, S₀</span></label>
+            <input id="S0" type="number" step="0.01" placeholder="58.00"></div>
+          <div class="field"><label>Hurdle rate <span class="hint">% annual</span></label>
+            <input id="hurdle" type="number" step="1" value="15"></div>
+        </div>
+        <div class="foot">Buy-back cost uses the <b>ask</b> (what you actually pay to close). Mark = (bid+ask)/2.
+          Leave ask blank to use mark. All option figures are per-share × 100 × contracts.</div>
+      </div>
+    </div>
+
+    <!-- ============ OUTPUT ============ -->
+    <div id="out">
+      <div class="panel" id="empty">
+        <h2>Analysis</h2>
+        <p class="muted">Enter a position on the left, or click an example above. The verdict, value split, and buy-back math update live.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let CCY = 'USD';
+document.querySelectorAll('#ccy button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('#ccy button').forEach(x=>x.classList.remove('on'));
+  b.classList.add('on'); CCY=b.dataset.v; render();
+});
+['ticker','S','K','contracts','mark','ask','premium','basis','dte','S0','hurdle']
+  .forEach(id=>$(id).addEventListener('input',render));
+
+const num = id => { const v=parseFloat($(id).value); return isFinite(v)?v:null; };
+function money(x,dec=0){
+  if(x===null||!isFinite(x)) return '—';
+  const v=Math.abs(x).toLocaleString('en-US',{minimumFractionDigits:dec,maximumFractionDigits:dec});
+  return (x<0?'-':'')+'$'+v;
+}
+function moneyc(x,dec=0){ return money(x,dec)+' '+CCY; }
+function pct(x,dec=1){ return (x===null||!isFinite(x))?'—':(x*100).toFixed(dec)+'%'; }
+function cls(x){ return x>0?'pos':(x<0?'neg':'neu'); }
+function sign(x,dec=0){ return (x>=0?'+':'')+money(x,dec); }
+
+function compute(){
+  const S=num('S'), K=num('K'), mark=num('mark'), premium=num('premium'), basis=num('basis');
+  let dte=num('dte'); const S0=num('S0'); const hurdle=(num('hurdle')||0)/100;
+  let ask=num('ask'); if(ask===null) ask=mark;
+  const n=Math.max(1,Math.round(num('contracts')||1));
+  if(S===null||K===null||mark===null||premium===null) return null;
+  const mult=100*n;
+  const intrinsic=Math.max(0,S-K);
+  let extrinsic=mark-intrinsic, negExtr=false;
+  if(extrinsic<0){negExtr=true; extrinsic=0;}
+  if(dte===null||dte<0) dte=null;
+
+  // decay vs write
+  let origExtr=null, decay=null;
+  if(S0!==null){ const intr0=Math.max(0,S0-K); origExtr=premium-intr0;
+    if(origExtr>0) decay=1-(extrinsic/origExtr); }
+
+  const closeCost = ask*mult;                       // pay to buy back (real)
+  const closeCostMark = mark*mult;
+  const optPnlClose = (premium-ask)*mult;           // realized option P&L if close at ask
+  const shareRef = S0!==null? S0 : basis;
+  const shareGain = (basis!==null||S0!==null)? (S-shareRef)*mult : null;
+  const shareGainLabel = S0!==null? 'since write' : 'vs cost basis';
+
+  // P&L paths (vs cost basis, needs basis)
+  let netClose=null, netAssign=null, holdReward=extrinsic*mult;
+  if(basis!==null){
+    netClose=((S-basis)+(premium-ask))*mult;        // close call, keep shares (unrealized+realized)
+    netAssign=(K-basis+premium)*mult;               // hold to expiry, called away
+  }
+  // annualized return on the remaining extrinsic (yield on underlying notional)
+  let annExtr=null;
+  if(dte!==null&&dte>0) annExtr=(extrinsic/S)*(365/dte);
+  const lockedCapital=S*mult;                        // share value tied up
+  const downside= premium/S;                         // protection
+  const breakeven= basis!==null? basis-premium : null;
+  const maxProfit= netAssign;
+  let annAssign=null;
+  if(basis!==null&&dte!==null&&dte>0) annAssign=((K-basis+premium)/basis)*(365/dte);
+
+  const deepITM = intrinsic>0 && (S-K)/S>0.10;
+  const spread = (num('ask')!==null) ? (num('ask')-(mark - (num('ask')-mark))) : null; // not used; spread note below
+  const askGiven = num('ask')!==null;
+  const wideSpread = askGiven && (num('ask')-mark)>0.05*mark && mark>0;
+
+  // ---- verdict ----
+  let verdict, why;
+  const harvestRich = annExtr!==null && annExtr>=hurdle;
+  if(negExtr){
+    verdict='BUY BACK'; why=`Mark is <b>below intrinsic</b> (${money(mark,2)} &lt; ${money(intrinsic,2)}) — there's no real time value left to harvest, just a stale/illiquid quote. Nothing to gain by holding.`;
+  } else if(deepITM && (annExtr===null||!harvestRich)){
+    verdict='BUY BACK';
+    why=`Only <b>${moneyc(holdReward)}</b> of extrinsic left`+
+      (annExtr!==null?` (≈ <b>${pct(annExtr)}</b> annualized`+
+        (hurdle? `, under your ${pct(hurdle,0)} hurdle`:'')+`)`:'')+
+      `. Holding to expiry just locks <b>${money(lockedCapital)}</b> of shares for that tail`+
+      (dte!==null?` over ${dte} days`:'')+`. `+
+      (optPnlClose<0?`The <b>${money(optPnlClose)}</b> buy-back loss is offset by the <b>${shareGain!==null?sign(shareGain):'share'}</b> the shares gained — that's why the option costs more to close. `:``)+
+      `Close (or roll up/out) to free the capital.`;
+  } else if(harvestRich){
+    verdict='HOLD';
+    why=`<b>${moneyc(holdReward)}</b> of extrinsic still on the table at ≈ <b>${pct(annExtr)}</b> annualized`+
+      (hurdle?` — above your ${pct(hurdle,0)} hurdle`:'')+`. Let it decay`+
+      (dte!==null?`; ${dte} days to go`:'')+`. Buying back now would just hand that time value back.`;
+  } else if(intrinsic===0){
+    verdict='HOLD';
+    why=`Out-of-the-money — the whole <b>${moneyc(mark*mult)}</b> is extrinsic and decaying in your favor. No assignment pressure. Hold unless you want to roll for more credit.`;
+  } else {
+    verdict='ROLL';
+    why=`Modest extrinsic left (<b>${moneyc(holdReward)}</b>). Not urgent, but rolling up/out can capture fresh time value and lift the called-away ceiling — see the roll panel.`;
+  }
+
+  return {S,K,mark,ask,askGiven,premium,basis,dte,S0,n,mult,hurdle,intrinsic,extrinsic,negExtr,
+    origExtr,decay,closeCost,closeCostMark,optPnlClose,shareGain,shareGainLabel,netClose,netAssign,
+    holdReward,annExtr,lockedCapital,downside,breakeven,maxProfit,annAssign,deepITM,wideSpread,
+    verdict,why};
+}
+
+function render(){
+  const r=compute();
+  if(!r){ $('out').innerHTML=`<div class="panel" id="empty"><h2>Analysis</h2>
+    <p class="muted">Enter at least <b>underlying price, strike, option mark, and premium collected</b> to see the analysis.</p></div>`; return; }
+
+  const vclass = r.verdict==='BUY BACK'?'v-buyback':(r.verdict==='HOLD'?'v-hold':'v-roll');
+  const intrW = r.mark>0? Math.max(6,Math.min(94,100*r.intrinsic/r.mark)) : 0;
+  const extrW = 100-intrW;
+
+  let html='';
+  // verdict
+  html+=`<div class="verdict ${vclass}">
+    <span class="tag">${r.verdict}</span>
+    <div class="why">${r.why}</div></div>`;
+
+  // decomposition
+  html+=`<div class="panel" style="margin-bottom:16px">
+    <h2>Value Decomposition${$('ticker').value?` — ${$('ticker').value.toUpperCase()}`:''}</h2>
+    <div class="split">
+      <div class="intr" style="width:${intrW}%">${money(r.intrinsic,2)}</div>
+      <div class="extr" style="width:${extrW}%">${money(r.extrinsic,2)}</div>
+    </div>
+    <div class="legend"><span><i style="background:#2660a0"></i>Intrinsic (S−K)</span>
+      <span><i style="background:#16d39a"></i>Extrinsic / time value</span>
+      <span class="pill">mark ${money(r.mark,2)}/sh</span></div>
+    <div class="cards" style="margin-top:14px">
+      <div class="card"><div class="k">Extrinsic left to harvest</div>
+        <div class="v ${r.holdReward>0?'pos':'neu'}">${moneyc(r.holdReward)}</div>
+        <div class="v2">${money(r.extrinsic,2)}/sh × ${r.mult}</div></div>
+      <div class="card"><div class="k">Annualized on extrinsic</div>
+        <div class="v neu">${pct(r.annExtr)}</div>
+        <div class="v2">${r.dte!==null?r.dte+' DTE':'set DTE'} · vs ${pct(r.hurdle,0)} hurdle</div></div>
+      <div class="card"><div class="k">Downside protection</div>
+        <div class="v neu">${pct(r.downside)}</div>
+        <div class="v2">premium / underlying</div></div>
+      ${r.decay!==null?`<div class="card"><div class="k">Extrinsic decayed</div>
+        <div class="v neu">${pct(r.decay,0)}</div>
+        <div class="v2">of ${money(r.origExtr,2)}/sh at write</div></div>`:''}
+    </div>
+    ${r.negExtr?`<div class="warn">⚠ Mark sits below intrinsic value — likely a stale or wide quote on a deep-ITM option. Treat time value as ~0.</div>`:''}
+    ${r.wideSpread?`<div class="warn">⚠ Wide bid-ask: the ask is well above the mark. Your real buy-back cost is the ask, not the mark.</div>`:''}
+  </div>`;
+
+  // buyback decision
+  html+=`<div class="panel" style="margin-bottom:16px">
+    <h2>Buy-Back · Hold · Assigned</h2>
+    <table class="tbl">
+      <tr><td>Cost to buy back now <span class="muted">(${r.askGiven?'ask':'mark'} ${money(r.ask,2)})</span></td>
+        <td class="neg">${money(-r.closeCost)}</td></tr>
+      <tr><td>Realized P&amp;L on the option leg</td>
+        <td class="${cls(r.optPnlClose)}">${sign(r.optPnlClose)}</td></tr>
+      ${r.shareGain!==null?`<tr><td>Share appreciation <span class="muted">(${r.shareGainLabel})</span></td>
+        <td class="${cls(r.shareGain)}">${sign(r.shareGain)}</td></tr>`:''}
+      ${r.netClose!==null?`<tr><td><b>Net if you close &amp; keep shares</b></td>
+        <td class="${cls(r.netClose)}">${sign(r.netClose)}</td></tr>`:''}
+      ${r.netAssign!==null?`<tr><td><b>Net if you hold &amp; get assigned at exp</b></td>
+        <td class="${cls(r.netAssign)}">${sign(r.netAssign)}</td></tr>`:''}
+      <tr><td>Extra earned by holding to expiry <span class="muted">(= extrinsic left)</span></td>
+        <td class="${r.holdReward>0?'pos':'neu'}">${sign(r.holdReward)}</td></tr>
+      <tr><td>Capital tied up until expiry</td><td class="neu">${money(r.lockedCapital)}</td></tr>
+    </table>
+    <div class="foot">${r.basis===null?'Add your <b>share cost basis</b> to see full position P&amp;L paths. ':''}
+      Holding to expiry earns exactly the remaining extrinsic more than closing now (at mark) — but ties up
+      ${money(r.lockedCapital)} and carries assignment risk. On a deep-ITM call the buy-back "loss" is the
+      mirror image of the share gain that pushed the option ITM.</div>
+  </div>`;
+
+  // what-if
+  html+=`<div class="panel" style="margin-bottom:16px">
+    <h2>Price What-If</h2>
+    <div class="sliderbox">
+      <div class="top"><span class="muted">underlying</span>
+        <span id="slabel" class="pos"></span></div>
+      <input type="range" id="slider" min="-40" max="60" value="0" step="1" style="width:100%">
+      <div id="slout" style="margin-top:12px"></div>
+    </div>
+    <canvas id="chart" width="900" height="280"></canvas>
+    <div class="foot">Curve = <b>profit/loss at expiry</b> across underlying price (model-free: at expiry the option has no
+      time value, so above the strike you're capped at the called-away outcome). The slider's live readout instead holds
+      today's extrinsic constant to estimate the <i>current</i> option price as the stock moves — an approximation, best for deep-ITM.</div>
+  </div>`;
+
+  // roll
+  html+=`<div class="panel">
+    <h2>Roll Up / Out <span class="muted small" style="text-transform:none;letter-spacing:0">— optional</span></h2>
+    <div class="row3">
+      <div class="field"><label>New strike</label><input id="rK" type="number" step="0.01" placeholder="65"></div>
+      <div class="field"><label>New mark <span class="hint">/sh</span></label><input id="rMark" type="number" step="0.01" placeholder="6.50"></div>
+      <div class="field"><label>New DTE</label><input id="rDte" type="number" step="1" placeholder="60"></div>
+    </div>
+    <div id="rollout"></div>
+  </div>`;
+
+  $('out').innerHTML=html;
+
+  // wire what-if + chart + roll (need r in closure)
+  setupWhatIf(r);
+  drawChart(r,0);
+  ['rK','rMark','rDte'].forEach(id=>$(id).addEventListener('input',()=>renderRoll(r)));
+  renderRoll(r);
+}
+
+function setupWhatIf(r){
+  const sl=$('slider');
+  const upd=()=>{
+    const p=parseInt(sl.value,10);
+    const S2=r.S*(1+p/100);
+    const intr2=Math.max(0,S2-r.K);
+    const optEst=intr2+r.extrinsic;                 // hold extrinsic constant
+    const buyback=optEst*r.mult;
+    const optPnl=(r.premium-optEst)*r.mult;
+    const shareVsBasis = r.basis!==null? (S2-r.basis)*r.mult : null;
+    const netClose = r.basis!==null? ((S2-r.basis)+(r.premium-optEst))*r.mult : null;
+    $('slabel').textContent = money(S2,2)+'  ('+(p>=0?'+':'')+p+'%)';
+    $('slabel').className = p>=0?'pos':'neg';
+    $('slout').innerHTML=`<table class="tbl">
+      <tr><td>Est. option price now <span class="muted">(approx)</span></td><td class="neu">${money(optEst,2)}/sh</td></tr>
+      <tr><td>Cost to buy back</td><td class="neg">${money(-buyback)}</td></tr>
+      <tr><td>Option leg realized P&amp;L</td><td class="${cls(optPnl)}">${sign(optPnl)}</td></tr>
+      ${netClose!==null?`<tr><td><b>Net if close &amp; keep shares</b></td><td class="${cls(netClose)}">${sign(netClose)}</td></tr>`:''}
+      ${r.basis!==null?`<tr><td>Net if assigned at expiry <span class="muted">(fixed above K)</span></td><td class="${cls(r.netAssign)}">${sign(r.netAssign)}</td></tr>`:''}
+    </table>`;
+    drawChart(r,p);
+  };
+  sl.addEventListener('input',upd); upd();
+}
+
+function drawChart(r,markPct){
+  const c=$('chart'); if(!c) return; const ctx=c.getContext('2d');
+  const W=c.width,H=c.height,padL=58,padR=18,padT=18,padB=30;
+  ctx.clearRect(0,0,W,H);
+  if(r.basis===null){
+    ctx.fillStyle='#5b647e';ctx.font='13px sans-serif';ctx.textAlign='center';
+    ctx.fillText('Add share cost basis to plot the expiry P&L curve',W/2,H/2);return;
+  }
+  const lo=r.K*0.55, hi=Math.max(r.S*1.4,r.K*1.5);
+  const pnl=s=>((Math.min(s,r.K)-r.basis)+r.premium)*r.mult;   // expiry covered-call P&L
+  // sample for y-range
+  let ys=[]; for(let i=0;i<=120;i++){const s=lo+(hi-lo)*i/120;ys.push(pnl(s));}
+  let ymin=Math.min(...ys,0),ymax=Math.max(...ys,0); const yp=(ymax-ymin)*0.12||100;ymin-=yp;ymax+=yp;
+  const X=s=>padL+(s-lo)/(hi-lo)*(W-padL-padR);
+  const Y=v=>padT+(1-(v-ymin)/(ymax-ymin))*(H-padT-padB);
+  // grid + axes
+  ctx.strokeStyle='#222a3d';ctx.lineWidth=1;ctx.fillStyle='#5b647e';ctx.font='10px '+'monospace';ctx.textAlign='right';
+  for(let g=0;g<=4;g++){const v=ymin+(ymax-ymin)*g/4;const y=Y(v);
+    ctx.beginPath();ctx.moveTo(padL,y);ctx.lineTo(W-padR,y);ctx.stroke();
+    ctx.fillText((v>=0?'+':'')+Math.round(v/100)/10+'k',padL-6,y+3);}
+  // zero line
+  ctx.strokeStyle='#36406a';ctx.lineWidth=1.5;
+  ctx.beginPath();ctx.moveTo(padL,Y(0));ctx.lineTo(W-padR,Y(0));ctx.stroke();
+  // breakeven & strike verticals
+  const be=r.breakeven;
+  [[r.K,'#7c5cff','K '+money(r.K,0)],[be,'#8a94ad','BE '+money(be,0)]].forEach(([xv,col,lab])=>{
+    if(xv>=lo&&xv<=hi){ctx.strokeStyle=col;ctx.setLineDash([4,4]);ctx.lineWidth=1;
+      ctx.beginPath();ctx.moveTo(X(xv),padT);ctx.lineTo(X(xv),H-padB);ctx.stroke();ctx.setLineDash([]);
+      ctx.fillStyle=col;ctx.textAlign='center';ctx.font='10px monospace';ctx.fillText(lab,X(xv),H-padB+12);}
+  });
+  // P&L curve
+  ctx.strokeStyle='#16d39a';ctx.lineWidth=2.5;ctx.beginPath();
+  for(let i=0;i<=240;i++){const s=lo+(hi-lo)*i/240;const x=X(s),y=Y(pnl(s));i?ctx.lineTo(x,y):ctx.moveTo(x,y);}
+  ctx.stroke();
+  // current price marker
+  const Sc=r.S*(1+(markPct||0)/100);
+  if(Sc>=lo&&Sc<=hi){const x=X(Sc),y=Y(pnl(Sc));
+    ctx.fillStyle='#ffb547';ctx.beginPath();ctx.arc(x,y,5,0,7);ctx.fill();
+    ctx.strokeStyle='#ffb547';ctx.setLineDash([3,3]);ctx.lineWidth=1;
+    ctx.beginPath();ctx.moveTo(x,padT);ctx.lineTo(x,H-padB);ctx.stroke();ctx.setLineDash([]);
+    ctx.fillStyle='#ffb547';ctx.textAlign='center';ctx.font='10px monospace';
+    ctx.fillText(money(Sc,0),x,padT-4);}
+}
+
+function renderRoll(r){
+  const rK=parseFloat($('rK').value), rMark=parseFloat($('rMark').value), rDte=parseFloat($('rDte').value);
+  if(!isFinite(rK)||!isFinite(rMark)){ $('rollout').innerHTML=
+    `<div class="foot">Enter the strike and mark of the call you'd roll into to compare.</div>`; return; }
+  const newIntr=Math.max(0,r.S-rK), newExtr=Math.max(0,rMark-newIntr);
+  const rollFlow=(rMark-r.ask)*r.mult;              // credit(+)/debit(-): sell new, buy back old at ask
+  const newExtrTot=newExtr*r.mult;
+  const ceiling=(rK-r.K)*r.mult;                    // extra upside captured if assigned at new strike
+  const isCredit=rollFlow>=0;
+  let verdict, why;
+  if(newExtrTot<=0){
+    verdict='SKIP'; why=`The new strike is still deep ITM — almost no fresh extrinsic (${moneyc(newExtrTot)}). Rolling just pays spreads.`;
+  } else if(ceiling>0){
+    verdict='ROLL UP+OUT';
+    why=`${isCredit?'Collect':'Pay'} <b>${money(Math.abs(rollFlow))}</b> ${isCredit?'credit':'debit'} to capture <b>${moneyc(newExtrTot)}</b> fresh time value and lift the called-away ceiling by <b>${money(ceiling)}</b>`+
+      (rDte&&isFinite(rDte)?` over ${rDte} DTE`:'')+`. Good if you're still bullish.`;
+  } else {
+    verdict='ROLL OUT';
+    why=`${isCredit?'Collect':'Pay'} <b>${money(Math.abs(rollFlow))}</b> ${isCredit?'credit':'debit'} for <b>${moneyc(newExtrTot)}</b> new extrinsic at the same/lower strike. Buys time but no extra upside.`;
+  }
+  const vclass = verdict.startsWith('ROLL')?'v-roll':(verdict==='SKIP'?'v-buyback':'v-hold');
+  $('rollout').innerHTML=`
+    <div class="verdict ${vclass}" style="margin:10px 0 0"><span class="tag">${verdict}</span><div class="why">${why}</div></div>
+    <table class="tbl" style="margin-top:12px">
+      <tr><td>Net roll cash flow <span class="muted">(new mark − old ask)</span></td>
+        <td class="${cls(rollFlow)}">${sign(rollFlow)} ${isCredit?'credit':'debit'}</td></tr>
+      <tr><td>New strike value split</td><td class="neu">${money(newIntr,2)} intr / ${money(newExtr,2)} extr</td></tr>
+      <tr><td>Fresh extrinsic captured</td><td class="pos">${sign(newExtrTot)}</td></tr>
+      <tr><td>Added upside if assigned at new K</td><td class="${cls(ceiling)}">${sign(ceiling)}</td></tr>
+    </table>`;
+}
+
+// ---------- examples ----------
+function setv(o){ for(const k in o) $(k).value=o[k]; }
+function loadExample(which){
+  if(which==='rocket'){ setv({ticker:'TSLA',S:68,K:50,contracts:1,mark:18.30,ask:18.60,
+    premium:12,basis:55,dte:25,S0:58,hurdle:15}); }
+  if(which==='harvest'){ setv({ticker:'NVDA',S:52,K:50,contracts:1,mark:3.10,ask:3.20,
+    premium:4,basis:48,dte:30,S0:49,hurdle:15}); }
+  render();
+}
+function clearAll(){ ['ticker','S','K','mark','ask','premium','basis','dte','S0'].forEach(id=>$(id).value='');
+  $('contracts').value=1; $('hurdle').value=15; render(); }
+render();
+</script>
+</body>
+</html>
