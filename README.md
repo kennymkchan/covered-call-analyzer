@@ -17,8 +17,12 @@ open ~/covered-call/index.html
   key insight: on a deep-ITM call the buy-back "loss" is the mirror of the share gain that pushed it ITM,
   so the real question is whether the remaining extrinsic is worth the locked capital + assignment risk.
 - **Verdict** — BUY BACK / HOLD / ROLL, driven by the remaining extrinsic's annualized yield vs your hurdle.
-- **Price what-if** — slider to see how buy-back economics move as the stock runs, plus a model-free
+- **Price what-if** — slider to see how buy-back economics move as the stock runs (extrinsic grows as
+  price nears the strike and decays deeper ITM — approximate, no Black-Scholes), plus a model-free
   **expiry P&L payoff chart** (strike, breakeven, current price marked).
+- **Ex-dividend early-assignment flag** — enter the upcoming dividend and days to ex-div: if the remaining
+  extrinsic is less than the dividend, it warns you'll likely be called away early and never collect that
+  time value — close or roll before the ex-date.
 - **Roll up/out** — enter a candidate strike/mark/DTE: net credit/debit, fresh extrinsic captured, and
   how much the called-away ceiling rises.
 
@@ -28,8 +32,12 @@ originally collected, share cost basis, DTE, price-when-written (for accurate sh
 rate, currency. Only S / K / mark / premium are required to get a verdict.
 
 ## Notes
-- Buy-back cost uses the **ask** (what you actually pay), mark = (bid+ask)/2.
-- The payoff chart is model-free (expiry has no time value). The slider's live readout holds today's
-  extrinsic constant to estimate the *current* option price — an approximation, best for deep-ITM.
-- v1 is decision-focused (pure arithmetic, no Black-Scholes). Greeks-lite (theta/delta) is the planned v2.
+- Buy-back cost uses the **ask** (what you actually pay), mark = (bid+ask)/2. When the spread is wide, the
+  buy-back panel shows the haircut on the extrinsic you'd actually net by acting.
+- The payoff chart is model-free (expiry has no time value). The slider's live readout estimates the
+  *current* option price with a moneyness-aware extrinsic curve (peaks ATM, decays deep ITM/OTM) — an
+  approximation; it's solid deep-ITM and rough near the money, where the expiry chart is the truth.
+- Decision-focused (pure arithmetic, no Black-Scholes). Deferred by design: full Greeks, IV back-solve,
+  live data feeds, multi-leg, tax-lot accounting. Theta-as-$/day and roll-vs-hold-on-one-axis are the
+  most likely next adds if wanted.
 - Currency is labelled per position; USD and CAD are never blended.

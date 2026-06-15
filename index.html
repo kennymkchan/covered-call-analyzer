@@ -96,6 +96,7 @@
   <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
     <button class="btnload" onclick="loadExample('rocket')">▶ Example: deep-ITM rocket</button>
     <button class="btnload" onclick="loadExample('harvest')">▶ Example: still harvesting</button>
+    <button class="btnload" onclick="loadExample('exdiv')">▶ Example: ex-div trap</button>
     <button class="btnload" onclick="clearAll()">Clear</button>
   </div>
 
@@ -141,6 +142,12 @@
           <div class="field"><label>Hurdle rate <span class="hint">% annual</span></label>
             <input id="hurdle" type="number" step="1" value="15"></div>
         </div>
+        <div class="row2">
+          <div class="field"><label>Dividend / sh <span class="hint">opt, before exp</span></label>
+            <input id="div" type="number" step="0.01" placeholder="0.55"></div>
+          <div class="field"><label>Days to ex-div <span class="hint">opt</span></label>
+            <input id="exdiv" type="number" step="1" placeholder="4"></div>
+        </div>
         <div class="foot">Buy-back cost uses the <b>ask</b> (what you actually pay to close). Mark = (bid+ask)/2.
           Leave ask blank to use mark. All option figures are per-share × 100 × contracts.</div>
       </div>
@@ -163,7 +170,7 @@ document.querySelectorAll('#ccy button').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('#ccy button').forEach(x=>x.classList.remove('on'));
   b.classList.add('on'); CCY=b.dataset.v; render();
 });
-['ticker','S','K','contracts','mark','ask','premium','basis','dte','S0','hurdle']
+['ticker','S','K','contracts','mark','ask','premium','basis','dte','S0','hurdle','div','exdiv']
   .forEach(id=>$(id).addEventListener('input',render));
 
 const num = id => { const v=parseFloat($(id).value); return isFinite(v)?v:null; };
@@ -176,6 +183,16 @@ function moneyc(x,dec=0){ return money(x,dec)+' '+CCY; }
 function pct(x,dec=1){ return (x===null||!isFinite(x))?'—':(x*100).toFixed(dec)+'%'; }
 function cls(x){ return x>0?'pos':(x<0?'neg':'neu'); }
 function sign(x,dec=0){ return (x>=0?'+':'')+money(x,dec); }
+// Estimate extrinsic at a hypothetical underlying S2 as a function of moneyness.
+// Time value peaks at-the-money (S2≈K) and decays to ~0 deep ITM/OTM — a bell anchored
+// to today's observed (extrinsic E0 at distance d0). Model-free approximation, not Black-Scholes.
+function estExtrinsic(S2,K,E0,S){
+  if(E0<=0) return 0;
+  const d0=Math.abs(S-K), d2=Math.abs(S2-K);
+  const W=Math.max(d0,0.25*K,1e-6);
+  const f=Math.exp((d0*d0-d2*d2)/(W*W));
+  return E0*Math.min(f,8); // cap the ATM blow-up; it's an estimate
+}
 
 function compute(){
   const S=num('S'), K=num('K'), mark=num('mark'), premium=num('premium'), basis=num('basis');
@@ -218,14 +235,29 @@ function compute(){
   if(basis!==null&&dte!==null&&dte>0) annAssign=((K-basis+premium)/basis)*(365/dte);
 
   const deepITM = intrinsic>0 && (S-K)/S>0.10;
-  const spread = (num('ask')!==null) ? (num('ask')-(mark - (num('ask')-mark))) : null; // not used; spread note below
   const askGiven = num('ask')!==null;
-  const wideSpread = askGiven && (num('ask')-mark)>0.05*mark && mark>0;
+  const wideSpread = askGiven && (ask-mark)>0.05*mark && mark>0;
+  const spreadCost = (askGiven && ask>mark)? (ask-mark)*mult : 0;
+  const expiresToday = dte!==null && dte===0;
+
+  // ex-dividend early-assignment risk
+  const dividend=num('div'); const exDivDays=num('exdiv');
+  let exDivRisk=false, exDivBeforeExp=false;
+  if(dividend!==null && dividend>0 && exDivDays!==null && exDivDays>=0){
+    exDivBeforeExp = (dte===null) || (exDivDays<=dte);
+    if(exDivBeforeExp && intrinsic>0 && extrinsic<dividend) exDivRisk=true;
+  }
 
   // ---- verdict ----
   let verdict, why;
   const harvestRich = annExtr!==null && annExtr>=hurdle;
-  if(negExtr){
+  if(exDivRisk){
+    verdict='BUY BACK';
+    why=`Ex-dividend in <b>${exDivDays} day${exDivDays==1?'':'s'}</b> pays <b>${money(dividend,2)}/sh</b>, but only <b>${money(extrinsic,2)}/sh</b> of extrinsic is left. When extrinsic &lt; the dividend, a deep-ITM call gets <b>exercised early</b> — you'd be assigned the day before ex-div and never collect that time value. Close or roll up/out <b>before the ex-date</b>.`;
+  } else if(expiresToday && intrinsic>0){
+    verdict='HOLD';
+    why=`<b>Expires today</b> and it's ITM — assignment is expected, your shares get called away at ${money(K,2)}. That's the planned outcome (max profit ${money(maxProfit)}). Only buy back if you specifically want to keep the shares.`;
+  } else if(negExtr){
     verdict='BUY BACK'; why=`Mark is <b>below intrinsic</b> (${money(mark,2)} &lt; ${money(intrinsic,2)}) — there's no real time value left to harvest, just a stale/illiquid quote. Nothing to gain by holding.`;
   } else if(deepITM && (annExtr===null||!harvestRich)){
     verdict='BUY BACK';
@@ -252,7 +284,7 @@ function compute(){
   return {S,K,mark,ask,askGiven,premium,basis,dte,S0,n,mult,hurdle,intrinsic,extrinsic,negExtr,
     origExtr,decay,closeCost,closeCostMark,optPnlClose,shareGain,shareGainLabel,netClose,netAssign,
     holdReward,annExtr,lockedCapital,downside,breakeven,maxProfit,annAssign,deepITM,wideSpread,
-    verdict,why};
+    spreadCost,expiresToday,dividend,exDivDays,exDivRisk,exDivBeforeExp,verdict,why};
 }
 
 function render(){
@@ -294,6 +326,8 @@ function render(){
         <div class="v neu">${pct(r.decay,0)}</div>
         <div class="v2">of ${money(r.origExtr,2)}/sh at write</div></div>`:''}
     </div>
+    ${r.exDivRisk?`<div class="warn">⚠ <b>Early-assignment risk:</b> dividend of ${money(r.dividend,2)}/sh ex-div in ${r.exDivDays} day${r.exDivDays==1?'':'s'} &gt; the ${money(r.extrinsic,2)}/sh extrinsic left. Expect to be called away just before the ex-date. Act before then.</div>`:''}
+    ${r.expiresToday?`<div class="warn">⚠ Expires today — ${r.intrinsic>0?'ITM, so assignment is expected if it stays above the strike.':'OTM, so it likely expires worthless and you keep the full premium.'}</div>`:''}
     ${r.negExtr?`<div class="warn">⚠ Mark sits below intrinsic value — likely a stale or wide quote on a deep-ITM option. Treat time value as ~0.</div>`:''}
     ${r.wideSpread?`<div class="warn">⚠ Wide bid-ask: the ask is well above the mark. Your real buy-back cost is the ask, not the mark.</div>`:''}
   </div>`;
@@ -319,7 +353,7 @@ function render(){
     <div class="foot">${r.basis===null?'Add your <b>share cost basis</b> to see full position P&amp;L paths. ':''}
       Holding to expiry earns exactly the remaining extrinsic more than closing now (at mark) — but ties up
       ${money(r.lockedCapital)} and carries assignment risk. On a deep-ITM call the buy-back "loss" is the
-      mirror image of the share gain that pushed the option ITM.</div>
+      mirror image of the share gain that pushed the option ITM.${r.spreadCost>0?` <b>Acting isn't free:</b> the ${money(r.ask-r.mark,2)}/sh ask-over-mark spread is a ${money(r.spreadCost)} haircut on whatever the verdict says — the ${money(r.holdReward)} of extrinsic is worth ${money(Math.max(0,r.holdReward-r.spreadCost))} net of the round-trip to capture it.`:''}</div>
   </div>`;
 
   // what-if
@@ -333,8 +367,9 @@ function render(){
     </div>
     <canvas id="chart" width="900" height="280"></canvas>
     <div class="foot">Curve = <b>profit/loss at expiry</b> across underlying price (model-free: at expiry the option has no
-      time value, so above the strike you're capped at the called-away outcome). The slider's live readout instead holds
-      today's extrinsic constant to estimate the <i>current</i> option price as the stock moves — an approximation, best for deep-ITM.</div>
+      time value, so above the strike you're capped at the called-away outcome). The slider's live readout estimates the
+      <i>current</i> option price as the stock moves, growing the extrinsic as price nears the strike and decaying it deeper
+      ITM — an approximation (no Black-Scholes); it's solid deep-ITM and rough near the money, where the expiry chart is the truth.</div>
   </div>`;
 
   // roll
@@ -363,20 +398,21 @@ function setupWhatIf(r){
     const p=parseInt(sl.value,10);
     const S2=r.S*(1+p/100);
     const intr2=Math.max(0,S2-r.K);
-    const optEst=intr2+r.extrinsic;                 // hold extrinsic constant
+    const extr2=estExtrinsic(S2,r.K,r.extrinsic,r.S);   // extrinsic scales with moneyness
+    const optEst=intr2+extr2;
     const buyback=optEst*r.mult;
     const optPnl=(r.premium-optEst)*r.mult;
-    const shareVsBasis = r.basis!==null? (S2-r.basis)*r.mult : null;
     const netClose = r.basis!==null? ((S2-r.basis)+(r.premium-optEst))*r.mult : null;
+    const nearK = Math.abs(S2-r.K) < 0.12*r.K;
     $('slabel').textContent = money(S2,2)+'  ('+(p>=0?'+':'')+p+'%)';
     $('slabel').className = p>=0?'pos':'neg';
     $('slout').innerHTML=`<table class="tbl">
-      <tr><td>Est. option price now <span class="muted">(approx)</span></td><td class="neu">${money(optEst,2)}/sh</td></tr>
+      <tr><td>Est. option price now <span class="muted">(approx)</span></td><td class="neu">${money(optEst,2)}/sh <span class="muted">(${money(extr2,2)} extr)</span></td></tr>
       <tr><td>Cost to buy back</td><td class="neg">${money(-buyback)}</td></tr>
       <tr><td>Option leg realized P&amp;L</td><td class="${cls(optPnl)}">${sign(optPnl)}</td></tr>
       ${netClose!==null?`<tr><td><b>Net if close &amp; keep shares</b></td><td class="${cls(netClose)}">${sign(netClose)}</td></tr>`:''}
       ${r.basis!==null?`<tr><td>Net if assigned at expiry <span class="muted">(fixed above K)</span></td><td class="${cls(r.netAssign)}">${sign(r.netAssign)}</td></tr>`:''}
-    </table>`;
+    </table>${nearK?`<div class="warn">⚠ Within a strike-width of K the extrinsic estimate is rough — time value balloons near the money and no model is fitting it here. Trust the expiry payoff chart below for the hard numbers.</div>`:''}`;
     drawChart(r,p);
   };
   sl.addEventListener('input',upd); upd();
@@ -459,16 +495,18 @@ function renderRoll(r){
 }
 
 // ---------- examples ----------
-function setv(o){ for(const k in o) $(k).value=o[k]; }
+function setv(o){ ['ticker','S','K','contracts','mark','ask','premium','basis','dte','S0','div','exdiv']
+  .forEach(id=>$(id).value = (id in o)? o[id] : ''); $('hurdle').value = ('hurdle' in o)? o.hurdle : 15; }
 function loadExample(which){
   if(which==='rocket'){ setv({ticker:'TSLA',S:68,K:50,contracts:1,mark:18.30,ask:18.60,
     premium:12,basis:55,dte:25,S0:58,hurdle:15}); }
   if(which==='harvest'){ setv({ticker:'NVDA',S:52,K:50,contracts:1,mark:3.10,ask:3.20,
     premium:4,basis:48,dte:30,S0:49,hurdle:15}); }
+  if(which==='exdiv'){ setv({ticker:'KO',S:50,K:40,contracts:1,mark:10.15,ask:10.25,
+    premium:9.50,basis:44,dte:20,S0:46,hurdle:15,div:0.55,exdiv:4}); }
   render();
 }
-function clearAll(){ ['ticker','S','K','mark','ask','premium','basis','dte','S0'].forEach(id=>$(id).value='');
-  $('contracts').value=1; $('hurdle').value=15; render(); }
+function clearAll(){ setv({}); $('contracts').value=1; render(); }
 render();
 </script>
 </body>
